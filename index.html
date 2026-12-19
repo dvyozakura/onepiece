@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ワンピ勢力図メーカー - アイコン入れ替えツール</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 0 12px 40px;
+      font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic UI", Meiryo, sans-serif;
+      color: #222; background: #f4f5f7; text-align: center;
+    }
+    h1 { font-size: 1.25rem; margin: 16px 0 4px; }
+    .lead { margin: 0 0 12px; font-size: .85rem; color: #555; line-height: 1.7; }
+    #panel {
+      position: sticky; top: 0; z-index: 10;
+      margin: 0 -12px; padding: 10px 12px;
+      background: rgba(244, 245, 247, .96); border-bottom: 1px solid #ddd;
+    }
+    #controls { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+    button, .filebtn {
+      font: inherit; font-size: .9rem; padding: 8px 14px; border-radius: 8px;
+      border: 1px solid #bbb; background: #fff; color: #222; cursor: pointer;
+    }
+    button:hover, .filebtn:hover { background: #eef2ff; }
+    button:disabled { opacity: .45; cursor: default; background: #fff; }
+    button.primary { background: #c0392b; border-color: #c0392b; color: #fff; font-weight: bold; }
+    button.primary:hover { background: #a93226; }
+    .filebtn { background: #1f6feb; border-color: #1f6feb; color: #fff; font-weight: bold; }
+    .filebtn:hover { background: #1a5fd0; }
+    .filebtn input { display: none; }
+    label.check { font-size: .85rem; display: inline-flex; align-items: center; gap: 4px; }
+    #status { margin: 8px 0 6px; font-size: .85rem; min-height: 1.4em; color: #333; }
+    #thumbnails {
+      display: flex; gap: 8px; justify-content: flex-start;
+      overflow-x: auto; padding: 4px 2px 6px; min-height: 66px;
+    }
+    #thumbnails:empty::before {
+      content: "ここに画像が並びます（画像ファイルをこのページへドロップ / 貼り付けでも追加できます）";
+      margin: auto; font-size: .8rem; color: #888;
+    }
+    .thumb { position: relative; flex: 0 0 auto; }
+    .thumb img {
+      display: block; width: 56px; height: 56px; border-radius: 6px;
+      border: 2px solid #ccc; background: #fff; cursor: grab;
+    }
+    .thumb.selected img { border-color: #e67e22; box-shadow: 0 0 0 3px rgba(230, 126, 34, .4); }
+    .thumb .del {
+      position: absolute; top: -6px; right: -6px; width: 20px; height: 20px;
+      padding: 0; border-radius: 50%; border: none; background: #444; color: #fff;
+      font-size: 12px; line-height: 20px;
+    }
+    .thumb .del:hover { background: #c0392b; }
+    #stage { margin-top: 12px; }
+    #canvas {
+      max-width: 100%; height: auto; background: #fff;
+      border: 1px solid #ccc; box-shadow: 0 2px 8px rgba(0, 0, 0, .08);
+      cursor: pointer; touch-action: manipulation;
+    }
+    body.fileover #canvas { outline: 3px dashed #1f6feb; }
+  </style>
+</head>
+<body>
+  <h1>ワンピ勢力図メーカー</h1>
+  <p class="lead">
+    ① アイコン画像を追加　② 画像を選んでから枠をタップ（PCはドラッグでもOK）　③ 完成画像を保存<br>
+    置いたアイコンは、タップして別の枠をタップすると移動・入れ替え。同じ枠をもう一度タップすると外れます。
+  </p>
+
+  <div id="panel">
+    <div id="controls">
+      <label class="filebtn">＋ アイコン画像を追加
+        <input type="file" id="iconInput" accept="image/*" multiple>
+      </label>
+      <button id="autoBtn">空き枠に順番に入れる</button>
+      <button id="clearBtn">配置をすべて外す</button>
+      <button id="resetBtn">全部消してやり直す</button>
+      <label class="check"><input type="checkbox" id="guideChk" checked>枠ガイドを表示</label>
+      <button id="downloadBtn" class="primary">完成画像をダウンロード</button>
+    </div>
+    <div id="status"></div>
+    <div id="thumbnails"></div>
+  </div>
+
+  <div id="stage"><canvas id="canvas" width="1112" height="1220"></canvas></div>
+
+  <!-- 台紙画像を埋め込んだファイル。ファイルを直接開いた場合でもダウンロードできるようにするため -->
+  <script src="template.js"></script>
+  <script>
+    const S = 72; // 枠の一辺
+    // 枠の左上座標（台紙画像 1112x1220 上の位置）
+    const row = (x, y, n) => Array.from({ length: n }, (_, i) => ({ x: x + S * i, y, w: S, h: S }));
+    const iconFrames = [
+      // 四皇：船長 / 幹部
+      ...row(29, 232, 4),
+      ...row(30, 357, 4),
+      // 元海賊王のクルー
+      ...row(30, 564, 4),
+      ...row(174, 636, 2),
+      // 海軍本部：大将 / 中将
+      ...row(425, 233, 3),
+      ...row(425, 357, 3),
+      ...row(425, 429, 3),
+      ...row(425, 501, 3),
+      ...row(425, 573, 3),
+      // 王下七武海
+      ...row(711, 233, 4),
+      ...row(711, 305, 3),
+      // 革命軍：総司令官・副司令官 / 幹部
+      ...row(712, 523, 2),
+      ...row(712, 631, 4),
+      // 11人の超新星
+      ...row(30, 814, 11),
+      // 世界政府：イム様 / 五老星
+      ...row(30, 1022, 1),
+      ...row(30, 1130, 5)
+    ];
+
+    const ICON_PX = 216;      // 取り込んだアイコンの保存サイズ（枠の3倍）
+    const EXPORT_SCALE = 2;   // 完成画像は台紙の2倍の解像度で書き出す
+    const SAVE_KEY = 'onepiece-maker-v2';
+
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const thumbsEl = document.getElementById('thumbnails');
+    const statusEl = document.getElementById('status');
+    const guideChk = document.getElementById('guideChk');
+
+    const baseImg = new Image();
+    let baseImgLoaded = false;
+    let icons = [];                                   // {id, img, url}
+    let placed = Array(iconFrames.length).fill(null); // 各枠に置かれたアイコンのid
+    let selected = null;                              // {type:'icon', id} | {type:'frame', index}
+    let hoverFrame = -1;
+    let drag = null;                                  // マウスで配置済みアイコンをドラッグ中の情報
+    let nextId = 1;
+
+    const iconById = id => icons.find(ic => ic.id === id);
+    const isPlaced = id => placed.includes(id);
+
+    // ---------- 描画 ----------
+    function render(c, scale, forExport) {
+      c.save();
+      c.scale(scale, scale);
+      c.imageSmoothingQuality = 'high';
+      c.fillStyle = '#fff';
+      c.fillRect(0, 0, baseImg.width || 1112, baseImg.height || 1220);
+      if (baseImgLoaded) c.drawImage(baseImg, 0, 0);
+
+      if (!forExport && guideChk.checked) {
+        iconFrames.forEach((f, i) => {
+          if (placed[i] !== null) return;
+          c.fillStyle = 'rgba(31, 111, 235, .10)';
+          c.fillRect(f.x, f.y, f.w, f.h);
+          c.strokeStyle = 'rgba(31, 111, 235, .55)';
+          c.lineWidth = 1;
+          c.setLineDash([4, 3]);
+          c.strokeRect(f.x + .5, f.y + .5, f.w - 1, f.h - 1);
+          c.setLineDash([]);
+        });
+      }
+
+      placed.forEach((id, i) => {
+        if (id === null) return;
+        const ic = iconById(id);
+        if (!ic) return;
+        const f = iconFrames[i];
+        if (!forExport && drag && drag.moved && drag.from === i) c.globalAlpha = .3;
+        c.drawImage(ic.img, f.x, f.y, f.w, f.h);
+        c.globalAlpha = 1;
+      });
+
+      if (!forExport) {
+        if (hoverFrame >= 0) outline(c, iconFrames[hoverFrame], '#1f6feb');
+        if (selected && selected.type === 'frame') outline(c, iconFrames[selected.index], '#e67e22');
+        if (drag && drag.moved) {
+          const ic = iconById(placed[drag.from]);
+          if (ic) {
+            c.globalAlpha = .85;
+            c.drawImage(ic.img, drag.x - S / 2, drag.y - S / 2, S, S);
+            c.globalAlpha = 1;
+          }
+        }
+      }
+      c.restore();
+    }
+    function outline(c, f, color) {
+      c.strokeStyle = color;
+      c.lineWidth = 3;
+      c.strokeRect(f.x + 1.5, f.y + 1.5, f.w - 3, f.h - 3);
+    }
+    function drawAll() { render(ctx, 1, false); }
+
+    // ---------- サムネイル（未配置のものだけ表示） ----------
+    function updateThumbnails() {
+      thumbsEl.innerHTML = '';
+      icons.forEach(ic => {
+        if (isPlaced(ic.id)) return;
+        const wrap = document.createElement('div');
+        wrap.className = 'thumb';
+        if (selected && selected.type === 'icon' && selected.id === ic.id) wrap.classList.add('selected');
+
+        const img = document.createElement('img');
+        img.src = ic.url;
+        img.alt = '';
+        img.draggable = true;
+        img.title = 'クリックで選択 / ドラッグして枠へ';
+        img.addEventListener('dragstart', e => {
+          e.dataTransfer.setData('text/plain', 'icon:' + ic.id);
+          e.dataTransfer.effectAllowed = 'move';
+        });
+        img.addEventListener('click', () => {
+          const same = selected && selected.type === 'icon' && selected.id === ic.id;
+          selected = same ? null : { type: 'icon', id: ic.id };
+          refresh();
+        });
+
+        const del = document.createElement('button');
+        del.className = 'del';
+        del.textContent = '×';
+        del.title = 'この画像を削除';
+        del.addEventListener('click', () => {
+          icons = icons.filter(x => x.id !== ic.id);
+          if (selected && selected.type === 'icon' && selected.id === ic.id) selected = null;
+          refresh();
+          save();
+        });
+
+        wrap.append(img, del);
+        thumbsEl.appendChild(wrap);
+      });
+    }
+
+    function updateStatus() {
+      const filled = placed.filter(id => id !== null).length;
+      const waiting = icons.length - filled;
+      let msg;
+      if (selected && selected.type === 'icon') msg = '置きたい枠をタップしてください';
+      else if (selected && selected.type === 'frame') msg = '移動先の枠をタップ（同じ枠をもう一度タップで外す）';
+      else if (icons.length === 0) msg = 'まずアイコン画像を追加してください';
+      else if (waiting > 0) msg = '下の画像を選んで、置きたい枠をタップしてください';
+      else msg = '配置済みのアイコンをタップすると移動・入れ替えができます';
+      statusEl.textContent = `配置 ${filled} / ${iconFrames.length} 枠　未配置 ${waiting} 枚　｜　${msg}`;
+      document.getElementById('autoBtn').disabled = waiting === 0 || filled === iconFrames.length;
+      document.getElementById('clearBtn').disabled = filled === 0;
+      document.getElementById('resetBtn').disabled = icons.length === 0;
+    }
+
+    function refresh() {
+      drawAll();
+      updateThumbnails();
+      updateStatus();
+    }
+
+    // ---------- 画像の取り込み ----------
+    // 中央を正方形に切り抜いて縮小する（縦長・横長の画像でも歪まない）
+    function loadImage(src) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = reject;
+        img.src = src;
+      });
+    }
+    async function fileToIcon(file) {
+      const objUrl = URL.createObjectURL(file);
+      try {
+        const src = await loadImage(objUrl);
+        const side = Math.min(src.naturalWidth, src.naturalHeight);
+        const c = document.createElement('canvas');
+        c.width = c.height = ICON_PX;
+        const g = c.getContext('2d');
+        g.imageSmoothingQuality = 'high';
+        g.fillStyle = '#fff';
+        g.fillRect(0, 0, ICON_PX, ICON_PX);
+        g.drawImage(src, (src.naturalWidth - side) / 2, (src.naturalHeight - side) / 2, side, side,
+                    0, 0, ICON_PX, ICON_PX);
+        const url = c.toDataURL('image/jpeg', 0.9);
+        return { id: nextId++, img: await loadImage(url), url };
+      } finally {
+        URL.revokeObjectURL(objUrl);
+      }
+    }
+    // 選んだ順番どおりに追加する。追加したアイコンの配列を返す
+    async function addFiles(fileList) {
+      const files = Array.from(fileList).filter(f => f.type.startsWith('image/'));
+      if (files.length === 0) return [];
+      const results = await Promise.all(files.map(f => fileToIcon(f).catch(() => null)));
+      const added = results.filter(Boolean);
+      icons.push(...added);
+      const failed = files.length - added.length;
+      refresh();
+      save();
+      if (failed > 0) alert(failed + ' 枚の画像を読み込めませんでした。');
+      return added;
+    }
+
+    document.getElementById('iconInput').addEventListener('change', async e => {
+      await addFiles(e.target.files);
+      e.target.value = ''; // 同じファイルをもう一度選べるようにする
+    });
+
+    // クリップボードからの貼り付け
+    document.addEventListener('paste', e => {
+      const files = Array.from(e.clipboardData ? e.clipboardData.files : []);
+      if (files.length) { e.preventDefault(); addFiles(files); }
+    });
+
+    // ---------- 配置の操作 ----------
+    function frameAt(clientX, clientY) {
+      const rect = canvas.getBoundingClientRect();
+      const x = (clientX - rect.left) * canvas.width / rect.width;
+      const y = (clientY - rect.top) * canvas.height / rect.height;
+      const index = iconFrames.findIndex(f => x >= f.x && x < f.x + f.w && y >= f.y && y < f.y + f.h);
+      return { x, y, index };
+    }
+    function placeIcon(id, index) { // 元からあったアイコンは未配置に戻る
+      const old = placed.indexOf(id);
+      if (old >= 0) placed[old] = null;
+      placed[index] = id;
+    }
+    function moveFrame(from, to) {  // 移動先が埋まっていれば入れ替え
+      [placed[from], placed[to]] = [placed[to], placed[from]];
+    }
+    function tapFrame(index) {
+      if (selected && selected.type === 'icon') {
+        placeIcon(selected.id, index);
+        selected = null;
+      } else if (selected && selected.type === 'frame') {
+        if (selected.index === index) placed[index] = null;
+        else moveFrame(selected.index, index);
+        selected = null;
+      } else if (placed[index] !== null) {
+        selected = { type: 'frame', index };
+      }
+      refresh();
+      save();
+    }
+
+    // マウス：配置済みアイコンをドラッグで移動。タッチ：タップ操作のみ（スクロールを妨げない）
+    canvas.addEventListener('pointerdown', e => {
+      if (e.pointerType !== 'mouse' || e.button !== 0) return;
+      const p = frameAt(e.clientX, e.clientY);
+      if (p.index >= 0 && placed[p.index] !== null) {
+        drag = { from: p.index, x: p.x, y: p.y, sx: e.clientX, sy: e.clientY, moved: false };
+        canvas.setPointerCapture(e.pointerId);
+      }
+    });
+    canvas.addEventListener('pointermove', e => {
+      if (e.pointerType !== 'mouse') return;
+      const p = frameAt(e.clientX, e.clientY);
+      if (drag) {
+        if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 5) drag.moved = true;
+        drag.x = p.x; drag.y = p.y;
+      }
+      hoverFrame = p.index;
+      drawAll();
+    });
+    canvas.addEventListener('pointerup', e => {
+      if (!drag) return;
+      const d = drag;
+      drag = null;
+      if (!d.moved) return; // 動かしていなければ click として処理する
+      const p = frameAt(e.clientX, e.clientY);
+      if (p.index >= 0) moveFrame(d.from, p.index);
+      else placed[d.from] = null; // 枠の外に出したら外す
+      selected = null;
+      suppressClick = true;
+      refresh();
+      save();
+    });
+    canvas.addEventListener('pointercancel', () => { drag = null; drawAll(); });
+    canvas.addEventListener('pointerleave', () => { if (!drag) { hoverFrame = -1; drawAll(); } });
+
+    let suppressClick = false;
+    canvas.addEventListener('click', e => {
+      if (suppressClick) { suppressClick = false; return; }
+      const p = frameAt(e.clientX, e.clientY);
+      if (p.index >= 0) tapFrame(p.index);
+      else if (selected) { selected = null; refresh(); }
+    });
+
+    // サムネイルや画像ファイルのドロップ
+    const hasFiles = e => e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files');
+    document.addEventListener('dragover', e => {
+      e.preventDefault();
+      if (hasFiles(e)) document.body.classList.add('fileover');
+      if (e.target === canvas) {
+        const p = frameAt(e.clientX, e.clientY);
+        if (p.index !== hoverFrame) { hoverFrame = p.index; drawAll(); }
+      }
+    });
+    document.addEventListener('dragleave', e => {
+      if (!e.relatedTarget) document.body.classList.remove('fileover');
+    });
+    document.addEventListener('drop', async e => {
+      e.preventDefault();
+      document.body.classList.remove('fileover');
+      const onCanvas = e.target === canvas;
+      const p = onCanvas ? frameAt(e.clientX, e.clientY) : { index: -1 };
+      hoverFrame = -1;
+
+      if (hasFiles(e)) {
+        // 画像ファイルを枠へ直接ドロップしたら、その枠から順に入れる
+        const added = await addFiles(e.dataTransfer.files);
+        if (p.index >= 0 && added.length) {
+          placeIcon(added[0].id, p.index);
+          refresh();
+          save();
+        }
+        return;
+      }
+      const data = e.dataTransfer.getData('text/plain');
+      if (data.startsWith('icon:') && p.index >= 0) {
+        const id = Number(data.slice(5));
+        if (iconById(id)) {
+          placeIcon(id, p.index);
+          selected = null;
+          save();
+        }
+      }
+      refresh();
+    });
+
+    // ---------- ボタン ----------
+    document.getElementById('autoBtn').addEventListener('click', () => {
+      const waiting = icons.filter(ic => !isPlaced(ic.id));
+      placed.forEach((id, i) => {
+        if (id === null && waiting.length) placed[i] = waiting.shift().id;
+      });
+      selected = null;
+      refresh();
+      save();
+    });
+    document.getElementById('clearBtn').addEventListener('click', () => {
+      placed.fill(null);
+      selected = null;
+      refresh();
+      save();
+    });
+    document.getElementById('resetBtn').addEventListener('click', () => {
+      if (!confirm('追加した画像と配置をすべて消します。よろしいですか？')) return;
+      icons = [];
+      placed.fill(null);
+      selected = null;
+      refresh();
+      save();
+    });
+    guideChk.addEventListener('change', drawAll);
+
+    document.getElementById('downloadBtn').addEventListener('click', () => {
+      if (!baseImgLoaded) {
+        alert('元画像の読み込みが完了していません。少し待ってから再度お試しください。');
+        return;
+      }
+      try {
+        // 枠ガイドや選択表示を含まない完成画像を、別のキャンバスに高解像度で描く
+        const out = document.createElement('canvas');
+        out.width = baseImg.width * EXPORT_SCALE;
+        out.height = baseImg.height * EXPORT_SCALE;
+        render(out.getContext('2d'), EXPORT_SCALE, true);
+        out.toBlob(blob => {
+          if (!blob) { alert('画像の作成に失敗しました。'); return; }
+          const link = document.createElement('a');
+          link.download = 'ワンピ勢力図_編集済み.png';
+          link.href = URL.createObjectURL(blob);
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+        }, 'image/png');
+      } catch (err) {
+        alert('画像のダウンロードに失敗しました: ' + err.message +
+              '\n（template.js が同じフォルダにあるか確認してください）');
+      }
+    });
+
+    // ---------- 自動保存（ページを閉じても続きから再開できる） ----------
+    function save() {
+      try {
+        localStorage.setItem(SAVE_KEY, JSON.stringify({
+          icons: icons.map(ic => ({ id: ic.id, url: ic.url })),
+          placed
+        }));
+      } catch (err) { /* 容量オーバーなどで保存できなくても、編集は続けられる */ }
+    }
+    async function restore() {
+      try {
+        const data = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
+        if (!data || !Array.isArray(data.icons)) return;
+        const loaded = await Promise.all(data.icons.map(async d => {
+          try { return { id: d.id, url: d.url, img: await loadImage(d.url) }; } catch (err) { return null; }
+        }));
+        icons = loaded.filter(Boolean);
+        nextId = icons.reduce((m, ic) => Math.max(m, ic.id), 0) + 1;
+        if (Array.isArray(data.placed) && data.placed.length === iconFrames.length) {
+          placed = data.placed.map(id => (id !== null && iconById(id) ? id : null));
+        }
+      } catch (err) { /* 保存データが壊れていたら無視する */ }
+    }
+
+    // ---------- 起動 ----------
+    baseImg.onload = () => {
+      canvas.width = baseImg.width;
+      canvas.height = baseImg.height;
+      baseImgLoaded = true;
+      drawAll();
+    };
+    // template.js があれば埋め込み画像を使う。無ければ jpg を直接読む
+    baseImg.src = window.TEMPLATE_DATA_URL || 'ツイ廃ワンピ.jpg';
+    restore().then(refresh);
+  </script>
+</body>
+</html>
